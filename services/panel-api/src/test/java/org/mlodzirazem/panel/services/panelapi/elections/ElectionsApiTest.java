@@ -57,6 +57,7 @@ class ElectionsApiTest extends ApiTestSupport {
         plain = linked(newMember("Pat", "Plain", "slaskie"));
         kandydat = linked(newMember("Kamil", "Kandydat", "mazowieckie"));
 
+        ElectionCommissionGrants.clear(jdbc);
         long chairType = memberType(BodyKind.ELECTORAL_COMMISSION, "CHAIR").getId();
         long viceType = memberType(BodyKind.ELECTORAL_COMMISSION, "VICE_CHAIR").getId();
         jdbc.update("INSERT INTO body_function_grants (member_type_id, permission_type, scope)"
@@ -67,7 +68,7 @@ class ElectionsApiTest extends ApiTestSupport {
     @AfterEach
     void cleanElections() {
         jdbc.execute("TRUNCATE TABLE elections CASCADE");
-        jdbc.execute("DELETE FROM body_function_grants WHERE permission_type::text LIKE 'ELECTIONS%'");
+        ElectionCommissionGrants.restore(jdbc);
     }
 
     private Map<String, Object> creation() {

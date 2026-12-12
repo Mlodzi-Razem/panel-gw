@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.mlodzirazem.panel.services.panelapi.persistence.entity.body.TBody;
 import org.mlodzirazem.panel.services.panelapi.persistence.entity.body.TBodyTemplateMemberType;
 import org.mlodzirazem.panel.services.panelapi.persistence.entity.member.TMember;
+import org.mlodzirazem.panel.services.panelapi.persistence.entity.permission.PermissionType;
 import org.mlodzirazem.panel.services.panelapi.test.DomainTestSupport;
 import org.mlodzirazem.panel.services.panelapi.test.db.PostgresTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,7 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @PostgresTest
 class FunctionPermissionsMigrationTest extends DomainTestSupport {
-    private static final Set<String> ADDED = Set.of("ORGANS_ADMIN", "BODY_COMPOSITION_MANAGE");
+    private static final Set<String> ADDED = Set.of("ORGANS_ADMIN", "BODY_COMPOSITION_MANAGE", "ELECTIONS_READ",
+        "ELECTIONS_MANAGE", "ELECTIONS_TRUSTEE");
 
     @Autowired
     PermissionService permissionService;
@@ -54,7 +56,8 @@ class FunctionPermissionsMigrationTest extends DomainTestSupport {
             .as("a permission of the groups is missing from the matrix").isEmpty();
 
         assertThat(jdbc.queryForList("SELECT b.fid, b.perm, b.scope FROM (" + current + ") b "
-            + "WHERE b.perm <> 'BODY_COMPOSITION_MANAGE' EXCEPT SELECT * FROM (" + legacy + ") a"))
+            + "WHERE b.perm <> 'BODY_COMPOSITION_MANAGE' AND b.perm NOT LIKE 'ELECTIONS%' "
+            + "EXCEPT SELECT * FROM (" + legacy + ") a"))
             .hasSize(1)
             .allSatisfy(row -> {
                 assertThat(row.get("perm")).isEqualTo("ORGANS_ADMIN");
@@ -91,6 +94,25 @@ class FunctionPermissionsMigrationTest extends DomainTestSupport {
         for (Checked c : checked) {
             assertThat(grantsOf(c.memberId())).as("function %s", c.typeId())
                 .containsExactlyInAnyOrderElementsOf(expectedFromGroups(c.typeId(), c.body()));
+        }
+    }
+
+    @Test
+    void everyFunctionOfTheCommissionRunsTheElectionsOfTheCommissionOnly() {
+        TBody kkw = body("electoral-commission");
+        TBody kkr = body("audit-commission");
+
+        for (String code : List.of("CHAIR", "VICE_CHAIR", "SECRETARY", "MEMBER")) {
+            TMember member = newMember("Kkw", "Holder" + code, "opolskie");
+            grant(member, kkw, code);
+            EffectivePermissions permissions = permissionService.of(member.getId());
+
+            for (PermissionType permission : List.of(PermissionType.ELECTIONS_READ, PermissionType.ELECTIONS_MANAGE,
+                PermissionType.ELECTIONS_TRUSTEE)) {
+                assertThat(permissions.canOnBody(permission, kkw.getId())).as("%s %s", code, permission).isTrue();
+                assertThat(permissions.canOnBody(permission, kkr.getId())).as("%s %s", code, permission).isFalse();
+                assertThat(permissions.canGlobally(permission)).as("%s %s", code, permission).isFalse();
+            }
         }
     }
 

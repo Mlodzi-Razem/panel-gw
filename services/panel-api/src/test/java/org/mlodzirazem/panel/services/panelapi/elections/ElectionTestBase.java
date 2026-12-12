@@ -60,7 +60,7 @@ abstract class ElectionTestBase extends DomainTestSupport {
     @AfterEach
     void cleanElections() {
         jdbc.execute("TRUNCATE TABLE elections CASCADE");
-        jdbc.execute("DELETE FROM body_function_grants WHERE permission_type::text LIKE 'ELECTIONS%'");
+        ElectionCommissionGrants.restore(jdbc);
     }
 
     Election draft() {
