@@ -31,6 +31,8 @@ import org.mlodzirazem.panel.services.panelapi.notifications.Audience;
 import org.mlodzirazem.panel.services.panelapi.notifications.NotificationKind;
 import org.mlodzirazem.panel.services.panelapi.notifications.NotificationPublisher;
 import org.mlodzirazem.panel.services.panelapi.notifications.NotificationRequest;
+import org.mlodzirazem.panel.services.panelapi.elections.KkwNotificationRequested;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -54,6 +56,23 @@ class ElectionNotificationSources {
     private final ElectionService elections;
     private final NotificationPublisher notifications;
     private final Clock clock;
+
+    // Synchronous delivery preserves the original workflow transaction and rollback semantics.
+    @EventListener
+    void onKkwNotification(KkwNotificationRequested event) {
+        Audience audience = switch (event.recipient()) {
+            case KkwNotificationRequested.OfMember member -> new Audience.OfMember(member.memberId());
+            case KkwNotificationRequested.BodyMembers body -> new Audience.BodyMembers(body.bodyId(), body.excluded());
+        };
+        NotificationKind kind = switch (event.kind()) {
+            case KKW_REQUEST_SUBMITTED -> NotificationKind.KKW_REQUEST_SUBMITTED;
+            case KKW_REQUEST_DECIDED -> NotificationKind.KKW_REQUEST_DECIDED;
+            case KKW_LANTERN_SUBMITTED -> NotificationKind.KKW_LANTERN_SUBMITTED;
+            case KKW_LANTERN_DECIDED -> NotificationKind.KKW_LANTERN_DECIDED;
+            case KKW_ASSIGNED -> NotificationKind.KKW_ASSIGNED;
+        };
+        notifications.publish(new NotificationRequest(kind, audience, event.objectId(), Map.of(), event.key()));
+    }
 
     @Async
     @TransactionalEventListener(fallbackExecution = true)

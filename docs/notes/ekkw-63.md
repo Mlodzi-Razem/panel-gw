@@ -12,7 +12,9 @@ Local ancestor: `12497fd22fa2623e1235b971decbfd446f6a1993` plus e-KKW patches 56
 - Show native voting URL and protocol download in portal only if the native detail endpoint permits access; no voting link before verified setup. Existing PDF endpoint authorization remains in place.
 - Use roll date as the day of assessment, not the current day at the time of freezing. No modification of the upstream dues rule.
 - Keep the existing default schedule proposal and existing organ incompatibility rules. These require separate policy decisions if they need adjustment.
-- No new migration; migrations 56, 57, 58, 59, 61 match e-KKW 62 byte-for-byte.
+- Review update: reserve version 0.0.56.00 for PR #52. Move e-KKW migrations 56–59 to 57–60 respectively; retain 61. Add AGPL headers to all five. SQL operations are unchanged, but migration identity/checksums must be revalidated.
+- Rebase onto main after PR #52 merges. For a database that has never applied the old e-KKW migrations, use normal Flyway migrate. For a database that has applied them, do not start the new application against it: back up and rebuild disposable development databases, or arrange a separately reviewed migration-history reconciliation on a restored copy for databases containing valuable data. Verify actual schema, applied versions, scripts and checksums, and account for the new grants migration before allowing writes. Do not use Flyway repair alone to renumber applied versions or automatically edit history.
+- KKW notification intents now travel through synchronous Spring events; the notifications module maps recipients and kinds and retains the original transaction semantics.
 
 ## Local verification performed
 

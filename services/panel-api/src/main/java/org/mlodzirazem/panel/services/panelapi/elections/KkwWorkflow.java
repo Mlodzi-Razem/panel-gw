@@ -31,8 +31,7 @@ import org.mlodzirazem.panel.services.panelapi.persistence.entity.body.TBodyMemb
 import org.mlodzirazem.panel.services.panelapi.persistence.entity.permission.PermissionType;
 import org.mlodzirazem.panel.services.panelapi.persistence.entity.member.MemberStatus;
 import org.mlodzirazem.panel.services.panelapi.persistence.entity.member.MembershipType;
-import org.mlodzirazem.panel.services.panelapi.notifications.Audience;
-import org.mlodzirazem.panel.services.panelapi.notifications.NotificationKind;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,9 +64,11 @@ public class KkwWorkflow {
     private final TBodyRepository bodies;
     private final TBodyMembershipRepository memberships;
     private final Clock clock;
-    private final org.mlodzirazem.panel.services.panelapi.notifications.NotificationPublisher notifications;
-    private void notify(org.mlodzirazem.panel.services.panelapi.notifications.NotificationKind kind,org.mlodzirazem.panel.services.panelapi.notifications.Audience audience,long objectId,String key){
-        notifications.publish(new org.mlodzirazem.panel.services.panelapi.notifications.NotificationRequest(kind,audience,objectId,java.util.Map.of(),key));
+    private final ApplicationEventPublisher events;
+
+    private void notify(KkwNotificationRequested.Kind kind, KkwNotificationRequested.Recipient recipient,
+                        long objectId, String key) {
+        events.publishEvent(new KkwNotificationRequested(kind, recipient, objectId, key));
     }
 
     public record Option(long id, String name, @Nullable BodyKind kind) {}
@@ -239,7 +240,7 @@ public class KkwWorkflow {
         if (!beforeSilence(e)) throw new ConflictException("KKW_SILENCE", "Zmiany latarników są już zamknięte.");
         String image = removeGraphic ? null : graphic != null ? validatedGraphic(graphic) : versions(candidacy).stream().findFirst().map(Lantern::graphic).orElse(null);
         long version=saveVersion(candidacy, lanternText(content), image);
-        notify(NotificationKind.KKW_LANTERN_SUBMITTED,new Audience.BodyMembers(e.kkwBodyId(),Set.of(actor)),id,"version:"+version);
+        notify(KkwNotificationRequested.Kind.KKW_LANTERN_SUBMITTED,new KkwNotificationRequested.BodyMembers(e.kkwBodyId(),Set.of(actor)),id,"version:"+version);
     }
     private static String lanternText(@Nullable String value) {
         if(value == null) return "";
@@ -292,7 +293,7 @@ public class KkwWorkflow {
             .param("status", approve ? "APPROVED" : "REJECTED").param("actor", actor).param("note", approve ? null : text(note,2000), java.sql.Types.VARCHAR)
             .param("v", version).param("c", candidacy).update();
         if (changed != 1) throw new ConflictException("KKW_STALE", "Wersja zmieniła się. Odśwież stronę.");
-        notify(NotificationKind.KKW_LANTERN_DECIDED,new Audience.OfMember(c.candidateMemberId()),id,"version:"+version);
+        notify(KkwNotificationRequested.Kind.KKW_LANTERN_DECIDED,new KkwNotificationRequested.OfMember(c.candidateMemberId()),id,"version:"+version);
     }
     private boolean withdrawable(Election e) {
         return Set.of(ElectionState.NOMINATIONS_OPEN, ElectionState.VERIFICATION).contains(e.state())
@@ -370,7 +371,7 @@ public class KkwWorkflow {
         String array = selected.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",","{","}"));
         long assignment=jdbc.sql("INSERT INTO kkw_assignment_history(election_id,actor_id,member_ids) VALUES (:id,:actor,CAST(:ids AS BIGINT[])) RETURNING id")
             .param("id",id).param("actor",actor).param("ids",array).query(Long.class).single();
-        for(Long member:selected)notify(NotificationKind.KKW_ASSIGNED,new Audience.OfMember(member),id,"assignment:"+assignment);
+        for(Long member:selected)notify(KkwNotificationRequested.Kind.KKW_ASSIGNED,new KkwNotificationRequested.OfMember(member),id,"assignment:"+assignment);
     }
     @Transactional(readOnly = true)
     public Options options() {
@@ -425,7 +426,7 @@ public class KkwWorkflow {
         long id=fields(jdbc.sql("""
             INSERT INTO kkw_requests(requester_id,commission_id,target_id,title,kind,seats,rationale,nominations_on_announcement,nominations_open_at,nominations_close_at,verification_deadline_at,campaign_end_at,voting_open_at,voting_close_at,results_announcement_at)
             VALUES (:actor,:commission,:target,:title,:kind,:seats,:rationale,:announcement,:a,:b,:c,:d,:e,:f,:g) RETURNING id
-            """).param("actor",actor),input,"").query(Long.class).single(); history(id,actor,"SUBMITTED"); notify(NotificationKind.KKW_REQUEST_SUBMITTED,new Audience.BodyMembers(input.commissionId(),Set.of(actor)),id,"revision:1"); return id;
+            """).param("actor",actor),input,"").query(Long.class).single(); history(id,actor,"SUBMITTED"); notify(KkwNotificationRequested.Kind.KKW_REQUEST_SUBMITTED,new KkwNotificationRequested.BodyMembers(input.commissionId(),Set.of(actor)),id,"revision:1"); return id;
     }
     public void reviseRequest(long id,long actor,EffectivePermissions permissions,int revision,RequestInput input) {
         requireRequestMandate(actor);
@@ -436,7 +437,7 @@ public class KkwWorkflow {
         if(r.commissionId()!=input.commissionId()) throw new InvalidInputException("KKW_REQUEST_INVALID","Nie można zmienić komisji w korekcie.");
         fields(jdbc.sql("""
             UPDATE kkw_requests SET commission_id=:commission,target_id=:target,title=:title,kind=:kind,seats=:seats,rationale=:rationale,nominations_on_announcement=:announcement,nominations_open_at=:a,nominations_close_at=:b,verification_deadline_at=:c,campaign_end_at=:d,voting_open_at=:e,voting_close_at=:f,results_announcement_at=:g,status='PENDING',revision=revision+1,note=NULL,updated_at=now() WHERE id=:id
-            """).param("id",id),input,r.rationale()).update(); history(id,actor,"RESUBMITTED"); notify(NotificationKind.KKW_REQUEST_SUBMITTED,new Audience.BodyMembers(r.commissionId(),Set.of(actor)),id,"revision:"+(r.revision()+1));
+            """).param("id",id),input,r.rationale()).update(); history(id,actor,"RESUBMITTED"); notify(KkwNotificationRequested.Kind.KKW_REQUEST_SUBMITTED,new KkwNotificationRequested.BodyMembers(r.commissionId(),Set.of(actor)),id,"revision:"+(r.revision()+1));
     }
     public @Nullable Long decideRequest(long id,long actor,EffectivePermissions permissions,RequestDecision decision) {
         Request r=request(id,permissions,actor,true);
@@ -455,6 +456,6 @@ public class KkwWorkflow {
         String note=action.equals("APPROVED") ? null : text(decision.note(),2000);
         jdbc.sql("UPDATE kkw_requests SET status=:status,note=:note,election_id=:election,revision=revision+1,updated_at=now() WHERE id=:id")
             .param("status",action).param("note",note,java.sql.Types.VARCHAR).param("election",electionId,java.sql.Types.BIGINT).param("id",id).update();
-        history(id,actor,action); notify(NotificationKind.KKW_REQUEST_DECIDED,new Audience.OfMember(r.requesterId()),id,"revision:"+(r.revision()+1)); return electionId;
+        history(id,actor,action); notify(KkwNotificationRequested.Kind.KKW_REQUEST_DECIDED,new KkwNotificationRequested.OfMember(r.requesterId()),id,"revision:"+(r.revision()+1)); return electionId;
     }
 }
