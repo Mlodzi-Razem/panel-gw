@@ -57,7 +57,6 @@ class ElectionNotificationSources {
     private final NotificationPublisher notifications;
     private final Clock clock;
 
-    // Synchronous delivery preserves the original workflow transaction and rollback semantics.
     @EventListener
     void onKkwNotification(KkwNotificationRequested event) {
         Audience audience = switch (event.recipient()) {

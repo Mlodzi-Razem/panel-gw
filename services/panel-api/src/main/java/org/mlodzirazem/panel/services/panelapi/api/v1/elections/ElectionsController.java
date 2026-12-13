@@ -105,7 +105,7 @@ public class ElectionsController {
         @Nullable String title,
         @Nullable Long districtBodyId,
         @Nullable String decisionReference,
-        boolean clearDistrict
+        @Nullable Boolean clearDistrict
     ) {
     }
 
@@ -256,7 +256,7 @@ public class ElectionsController {
         manageable(caller, electionId);
 
         return elections.updateDraft(electionId,
-            new UpdateElection(request.title(), request.districtBodyId(), request.decisionReference(), request.clearDistrict()), caller.id());
+            new UpdateElection(request.title(), request.districtBodyId(), request.decisionReference(), Boolean.TRUE.equals(request.clearDistrict())), caller.id());
     }
 
     @PutMapping("/elections/{id}/schedule")

@@ -1,10 +1,26 @@
+/*
+ * Copyright (C) 2026 Stowarzyszenie Młodzi Razem
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
 import {localInput,warsawInstant} from './format';
 import {isScheduleTime} from './scheduleTimes';
 const hour=3600000;
 function calendarDay(day:string,offset:number):string {
     return new Date(Date.parse(`${day}T12:00:00Z`)+offset*24*hour).toISOString().slice(0,10);
 }
-// Choose a valid local quarter-hour, even across a DST transition.
 function validQuarterAtOrAfter(timestamp:number):string|null{
     for(let i=0;i<16;i++){
         const candidate=new Date(timestamp+i*15*60000).toISOString();
@@ -20,7 +36,6 @@ export function proposeSchedule(nominationsClose:string){
     const campaignEndAt=`${campaignDay}T23:59`;
     const campaign=warsawInstant(campaignEndAt);
     if(!campaign)return null;
-    // First morning (08:00 Warsaw) after at least 24 actual hours of silence.
     let votingOpenAt:string|null=null;
     let open:string|null=null;
     for(let offset=1;offset<=4;offset++){

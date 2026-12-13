@@ -48,7 +48,6 @@ public record ElectionSchedule(
             resultsAnnouncementAt, campaignEndAt, false);
     }
 
-    /** Simplified form: internal deadlines are derived, not additional user inputs. */
     public static ElectionSchedule simplified(@Nullable Instant open, @Nullable Instant close,
             @Nullable Instant campaign, @Nullable Instant voteOpen, @Nullable Instant voteClose, boolean onAnnouncement) {
         return new ElectionSchedule(open, close, campaign, voteOpen, voteClose,

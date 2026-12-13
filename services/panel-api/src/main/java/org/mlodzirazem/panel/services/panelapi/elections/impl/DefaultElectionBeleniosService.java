@@ -286,8 +286,7 @@ class DefaultElectionBeleniosService implements ElectionBeleniosService {
         Election election = elections.get(electionId);
         String uuid = election.beleniosUuid();
 
-        if (uuid == null || (election.state() != ElectionState.READY && election.state() != ElectionState.VOTING)
-            || !latestSetupVerified(election.id())) {
+        if (uuid == null || (election.state() != ElectionState.READY && election.state() != ElectionState.VOTING)) {
             return election;
         }
 
@@ -458,7 +457,8 @@ class DefaultElectionBeleniosService implements ElectionBeleniosService {
     @Override
     public @Nullable String votingUrl(Election election) {
         if (election.beleniosUuid() == null || site.votingSiteUrl().isEmpty()
-            || (election.state() != ElectionState.READY && election.state() != ElectionState.VOTING)) {
+            || (election.state() != ElectionState.READY && election.state() != ElectionState.VOTING)
+            || !latestSetupVerified(election.id())) {
             return null;
         }
 

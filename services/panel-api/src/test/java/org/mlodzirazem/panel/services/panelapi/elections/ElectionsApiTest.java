@@ -101,6 +101,13 @@ class ElectionsApiTest extends ApiTestSupport {
         return request;
     }
 
+    private Map<String, Object> requestSchedule() {
+        Map<String, Object> request = schedule();
+        request.put("nominationsOnAnnouncement", false);
+
+        return request;
+    }
+
     private Map<String, Object> parameters() {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("targetBodyId", board("mazowieckie").getId());
@@ -145,7 +152,7 @@ class ElectionsApiTest extends ApiTestSupport {
         assertThat(get(plain, "/kkw/access").body().path("canSubmitRequest").asBoolean()).isFalse();
         assertThat(post(plain, "/kkw/requests", Map.of(
             "commissionId", kkw.getId(), "targetId", board("mazowieckie").getId(),
-            "title", "Test", "kind", "BODY", "seats", 1, "schedule", schedule()
+            "title", "Test", "kind", "BODY", "seats", 1, "schedule", requestSchedule()
         )).status()).isEqualTo(403);
         grant(kandydat, board("mazowieckie"), "MEMBER",
             LocalDate.now().minusYears(2), LocalDate.now().minusYears(1));

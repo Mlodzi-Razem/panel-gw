@@ -46,14 +46,12 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 
-/** Organization-facing workflow. Never returns raw election administration records to members. */
 @Service
 @RequiredArgsConstructor
 @Transactional
 public class KkwWorkflow {
     private static final Set<BodyKind> TARGETS = Set.of(BodyKind.NATIONAL_BOARD,
         BodyKind.PEER_COURT, BodyKind.AUDIT_COMMISSION, BodyKind.ELECTORAL_COMMISSION, BodyKind.DISTRICT_BOARD);
-    // Assemblies and ordinary district affiliation are not executive/office mandates.
     private static final Set<BodyKind> REQUESTER_BODIES = Set.of(BodyKind.NATIONAL_BOARD,
         BodyKind.NATIONAL_COUNCIL, BodyKind.PEER_COURT, BodyKind.AUDIT_COMMISSION,
         BodyKind.ELECTORAL_COMMISSION, BodyKind.DISTRICT_BOARD, BodyKind.DISTRICT_COMMISSIONER);
@@ -288,7 +286,6 @@ public class KkwWorkflow {
         if (c.candidateMemberId() == actor) throw new ForbiddenException("Nie można rozpatrywać własnego latarnika.");
         if (!beforeSilence(e)) throw new ConflictException("KKW_SILENCE", "Zmiany latarników są już zamknięte.");
         if (c.withdrawnAt() != null || c.decision() == VerificationDecision.REJECTED) throw new ConflictException("KKW_CANDIDACY_REJECTED", "Kandydatura została odrzucona.");
-        // Review content independently. portalDetail publishes only accepted, consenting, non-withdrawn candidates.
         int changed = jdbc.sql("UPDATE kkw_lantern_versions SET status=:status,decided_at=now(),decided_by=:actor,note=:note WHERE id=:v AND candidacy_id=:c AND status='PENDING'")
             .param("status", approve ? "APPROVED" : "REJECTED").param("actor", actor).param("note", approve ? null : text(note,2000), java.sql.Types.VARCHAR)
             .param("v", version).param("c", candidacy).update();
@@ -320,7 +317,6 @@ public class KkwWorkflow {
         if(!canManageCommission(actor,permissions,e.kkwBodyId())) throw new ForbiddenException("ELECTIONS_MANAGE is required");
         if(info.description()==null || info.description().length()>8000 || info.documents()==null || info.documents().size()>20)
             throw new InvalidInputException("KKW_DOCUMENT_INVALID","Maks. 8000 znaków opisu i 20 dokumentów.");
-        // URLs are stored, not fetched. Only safe HTTPS hyperlinks are accepted.
         for(Document doc:info.documents()) {
             if(doc==null)throw new InvalidInputException("KKW_DOCUMENT_INVALID","Nieprawidłowy dokument.");
             text(doc.title(),200); String url=text(doc.url(),2000);
