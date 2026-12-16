@@ -7,8 +7,11 @@ The association postponed the move to Microsoft 365 (Google Workspace is free fo
 Panel working against a *Google Workspace* tenant for the domain `mlodzirazem.org`, while everything built for
 Microsoft stays in the code, dormant behind configuration. Nothing from Entra, Graph or Teams is removed.
 
-NOTE: Status of this page: package GW, 2026-11-29. The Google code is covered by unit and integration tests against stubs
-only; it has never talked to a real Google tenant. Section <<owner>> lists what the owner has to create before it can.
+NOTE: Status of this page: 2026-12-16. The integration no longer lives on stubs: the fork's stage
+(`dev.panel.mlodzirazem.org`) runs against a *real Google Workspace tenant* — Google sign-in, the Directory adapter (reads
+and writes, keyless), hourly group reconciliation in dry run, live account provisioning and Gmail mail are on. Section
+<<stages>> reflects this actual state; the earlier 2026-11-29 state (stubs only, stage with no Google secret) is history.
+Section <<owner>> is what the owner already created for stage and will need again for production.
 
 == Principle: one switch, two families
 
@@ -20,7 +23,7 @@ only; it has never talked to a real Google tenant. Section <<owner>> lists what 
 | Browser sign-in | Microsoft 365 (`azure-ad`) and Teams SSO (`teams-sso`) | Google Workspace (`google`)
 | Secrets needed | Entra tenant, client and certificate, as today | OAuth client ID and secret; nothing of Entra
 | Account directory | Graph (`directory/entra`, provisioning B2 behind its flag) | Admin SDK Directory (`directory/google`, behind its flag)
-| Stage | *stays here*: runs with no Google secret at all | not used
+| Stage | not used | *runs here*: the fork's stage is switched to the real Workspace tenant (see <<stages>>)
 |===
 
 An invalid value stops the application at startup (API and web); a blank value means `entra`. In `google` mode the API
@@ -44,15 +47,15 @@ refuses to start without `panel.identity.google.client-id`.
 
 | `directory/provisioning` (B2: `GraphDirectoryClient`, worker, executor, guard, registry)
 | Creates, converts, disables Entra accounts and group members; behind `panel.directory.provisioning.enabled`
-| Dormant, flag off. *Not replaced yet*: Google account provisioning is a later stage (see <<stages>>).
+| Dormant, flag off. *Replaced*: Google account provisioning is done and live on stage (stage 5 in <<stages>>; `accounts` module over `GoogleWorkspaceAccountAdapter`).
 
 | `directory/api/provisioning/GroupMappingSource` and the B4 body-to-group mapping
 | Bodies to Entra groups
-| Not used. Replaced by the group reconciliation of this fork (`directory/google/GoogleGroupSync`, dry run, flag off).
+| Not used. Replaced by the group reconciliation of this fork (`directory/google/GoogleGroupSync`; dry run on stage, stage 3 in <<stages>>).
 
 | `mail/impl/GraphMailSender`
 | Transactional e-mail (recruitment notices) through Graph `sendMail`, behind `panel.mail.enabled`
-| *Gap*: with `mail.enabled=false` (the default) nothing happens. A Gmail API or SMTP-relay sender is needed before mail can be switched on under Google (see <<stages>>).
+| *Gap closed*: `GmailMailSender` (`panel.mail.provider=gmail`, scope `gmail.send`) sends through Gmail and is live on stage (stage 6 in <<stages>>); `graph` stays the chart default.
 
 | `core/user/IdentityProvider`, `member_identities` (migration 0.0.5)
 | `GOOGLE` and `ENTRA` subjects per member; the Google variant predates the Microsoft move
@@ -97,7 +100,11 @@ refuses to start without `panel.identity.google.client-id`.
   (service account e-mail, private key, delegated admin).
 * The older `panel.secrets.google.oauth.*` and `panel.web.auth.google.workspaceDomain` already existed (the Google-era
   chart); they now feed `PANEL_GOOGLE_CLIENT_ID`, `PANEL_GOOGLE_CLIENT_SECRET`, `PANEL_GOOGLE_WORKSPACE_DOMAIN`.
-  The stage keeps its placeholders there; with `entra` they are never read.
+  The stage once kept placeholders there; since the cutover it holds the real client of the Workspace tenant.
+* Later packages added more switches of the same shape, all off by default and turned on in the stage overlay:
+  `panel.google.profileSync.*`, `panel.google.workloadIdentity.*`, `panel.notifications.*`, `panel.chatEvents.*`,
+  `panel.googleProvisioning.*`, `panel.mail.provider=gmail`, `panel.mailbox.*`, `panel.community.chatMode`,
+  `panel.chatClient.*`, `panel.belenios.*`.
 
 == How sign-in works in `google` mode
 
@@ -145,7 +152,8 @@ Passkeys: the Panel does not and cannot enforce the sign-in method. Passkey-only
 
 == Directory adapter (`directory/google`)
 
-Off unless `panel.google.directory.enabled=true`; the beans do not exist otherwise (the stage starts without Google).
+Off unless `panel.google.directory.enabled=true`; the beans do not exist otherwise (on stage the adapter is on, reads
+and writes).
 
 [cols="2,3"]
 |===
@@ -160,12 +168,17 @@ Off unless `panel.google.directory.enabled=true`; the beans do not exist otherwi
 |===
 
 Implementation: plain REST on the existing `RestClient` (no new dependency); a JWT bearer grant signed RS256 with the
-existing Nimbus library; token cached until two minutes before expiry. Operations:
+existing Nimbus library; token cached until two minutes before expiry. The RS256 assertion is signed with the
+service-account key, or *keyless* through Workload Identity Federation (`panel.google.workload-identity.*`,
+`workload-identity.adoc`) — the stage runs keyless. Operations:
 
 * users: get by address or id, list the domain (paginated), set the *member number* as an `externalIds` entry of type
   `organization` (six digits with leading zeros; other external ids are kept; the same value is a no-op; a different
   value is a conflict, never overwritten), add an alias;
 * groups: exists, list direct members (all roles), add a plain `MEMBER`, remove a member.
+* later stages grew the client: `createUser` (address, names, member number, org unit) and `setPassword` for account
+  provisioning (stage 5 below), and `getProfile`/`patchProfile` (`organizations[].title`, department, building,
+  locations) with the Buildings API (`ensureBuilding`) for profile sync (`profile-sync.adoc`).
 
 Failures carry an error code only (no Google body, no cause: Google quotes addresses). It also backs the
 `DirectoryImplementation` seam: `DirectoryImplementationProvider` returns `GoogleDirectoryImplementation` when the mock is off
@@ -194,26 +207,50 @@ NOTE: the Directory user `id` equals the OpenID `sub` of the same account. The p
 
 Groups can be added to a Google Chat space as a member; the space then follows the group (one direction: group to space).
 Space *managers* are per person and cannot be a group, so they must be reconciled separately: the Chat API
-(`spaces.members` with `useAdminAccess`, administrator Chat scopes) can list and set the manager role. This is designed but
-not implemented: the first step is only to point the spaces at the groups named in `bodies.email`; managers can be
-set by hand until a Chat reconciliation exists (it needs the delegated admin to hold a Chat admin role and the
+(`spaces.members` with `useAdminAccess`, administrator Chat scopes) can list and set the manager role. This manager
+reconciliation is designed but still not implemented. The spaces themselves are bound in the Panel today (an organ links
+its Chat space from its page; the Kawiarnia runs over the in-Panel Chat client, `kawiarnia.adoc`); managers are set by
+hand until a Chat reconciliation exists (it needs the delegated admin to hold a Chat admin role and the
 `chat.admin.memberships` scope in the delegation).
 
 [[stages]]
 == Stages
 
+State as of 2026-12-16, verified on the fork's stage against the real Google Workspace tenant.
+
 [cols="1,4,3"]
 |===
 | Stage | Content | State
 
-| 1 | Provider switch, Google sign-in with server-side `hd` checks, API verification of ID tokens, link by `sub` (migration 0.0.36) | Done in this package; untested against real Google
-| 2 | Directory read: list users, compare addresses with `members.domain_email`, set `externalIds` (member number), pre-link by Directory `id` | Client done (reads and writes behind flags); the comparison job is not written
-| 3 | Group reconciliation: dry-run reports, then apply additions, then removals | Skeleton done, flags off
-| 4 | Chat spaces: point spaces at groups; reconcile space managers via the Chat API | Designed only
-| 5 | Account provisioning on Google (replacement of B2): create user, org unit, aliases, license; disable on removal | Not started; B2 stays dormant
-| 6 | Transactional mail under Google (Gmail API `send` as a mailbox via delegation) | Done: `panel.mail.provider=gmail` (`GmailMailSender`, scope `gmail.send`, subject = sender mailbox, key from `panel.google.directory.*`; works with the Directory adapter off); `graph` stays the default; stubbed tests only
-| 7 | Cutover on a copy of the data: the owner flips `PANEL_IDENTITY_PROVIDER=google` in the fork's environment | After 1 to 3 are verified with real accounts
+| 1 | Provider switch, Google sign-in with server-side `hd` checks, API verification of ID tokens, link by `sub` (migration 0.0.36) | Done, live on stage: members sign in through the real tenant and links are recorded (`linked_via`, `hosted_domain`)
+| 2 | Directory read: list users, compare addresses with `members.domain_email`, set `externalIds` (member number), pre-link by Directory `id` | Client done and in daily use on stage (reads and writes, keyless via WIF); `externalIds` are set when an account is created (stage 5); the comparison job is still not written (`listUsers()` has no caller) and the pre-link by Directory `id` is not implemented
+| 3 | Group reconciliation: dry-run reports, then apply additions, then removals | Runs hourly on stage in dry run (`dryRun=true`, `removalsEnabled=false`): reports only, nothing is changed; applying additions, then removals, is a decision away
+| 4 | Chat spaces: point spaces at groups; reconcile space managers via the Chat API | Group-to-space bindings exist in the Panel (an organ links its space, `kawiarnia.adoc`); space managers are still set by hand (`useAdminAccess` reconciliation designed, not implemented)
+| 5 | Account provisioning on Google (replacement of B2): create user, org unit, aliases, license; disable on removal | Done, live on stage (`googleProvisioning`, `dryRun=false`): a Workspace account is created when a member is admitted (address, names, member number as `externalIds`, org unit; the member's `domain_email` is set and an activation link hands over the password), retried every 10 minutes; aliases, licences and disable-on-removal are not written for Google; Entra B2 stays dormant
+| 6 | Transactional mail under Google (Gmail API `send` as a mailbox via delegation) | Done, live on stage: `panel@mlodzirazem.org` sends through Gmail (`GmailMailSender`, scope `gmail.send`, subject = sender mailbox, key/WIF from `panel.google.directory.*` / `panel.google.workload-identity.*`); beyond the original scope the Panel also reads the members' Gmail mailboxes with Pub/Sub push (see below)
+| 7 | Cutover on a copy of the data: the owner flips `PANEL_IDENTITY_PROVIDER=google` in the fork's environment | Done on stage: it runs in `google` mode against the real tenant; `cutover-stage.adoc` remains as the rollback/re-enable runbook and the template for production
 |===
+
+== Beyond the original plan
+
+Work that the 2026-11-29 stages above did not include, added while the stage was being cut over:
+
+* `googleauth` (per-member grants): three-legged OAuth consent of each member for Gmail and Chat (`/me/google-grant`,
+  `TokenCipher`, scopes `gmail.modify` plus five Chat scopes in `GoogleScopes.PANEL`); refresh tokens are stored
+  encrypted per member.
+* `mailbox`: the member's Gmail inbox inside the Panel with Google Pub/Sub push
+  (`MailboxEventsController` `/mailbox/push`, `GmailWatchClient`) and an unread stream; built on the per-member grant.
+* `chatclient`: a full Google Chat client inside the Panel (spaces, messages, memberships, read state, uploads, DMs);
+  the Kawiarnia runs over it — spaces, threads, replying and reacting with the member's own Google account
+  (`kawiarnia.adoc`).
+* `chatapp`: the Google Chat app "Panel MR" receives add-on events at `/chat/events` (`mode=ADDON`) and answers
+  read-only slash commands `/panel`, `/sprawy`, `/skladki`.
+* profile sync: the Panel profile pushed into the Workspace profile (`organizations[].title`, department, locations,
+  Buildings API), nightly-reconciled behind `panel.google.profileSync.*`; on stage in dry run (`profile-sync.adoc`).
+* `notifications`: Chat DMs, a mail digest and organ-space posts through Google, behind `panel.notifications.*`
+  (`notifications.adoc`); on stage in dry run.
+* `belenios`: e-voting (Belenios) at `dev.wybory.mlodzirazem.org` driven from the Panel's `elections` module, voters
+  authenticated by their Google identity (OIDC).
 
 [[owner]]
 == What the owner has to provide
@@ -224,10 +261,11 @@ set by hand until a Chat reconciliation exists (it needs the delegated admin to 
 ** authorised redirect URI: `<Panel URL>/api/auth/callback/google`;
 ** put the client ID and secret into `panel.secrets.google.oauth.clientId` and `.clientSecret` of the private values file
    (never into the repository). The client ID is also the `aud` the API checks.
-. *Service account* (for the Directory adapter; skip until stage 2):
+. *Service account* (for the Directory adapter; stage 2 is on):
 ** enable the Admin SDK API in the project;
 ** create the account and a JSON key; put the `private_key` (PKCS#8 PEM) and `client_email` into
-   `panel.secrets.googleDirectory`; do not commit the key; rotate it on a schedule;
+   `panel.secrets.googleDirectory`; do not commit the key; rotate it on a schedule — or run *keyless* through
+   Workload Identity Federation (`workload-identity.adoc`), which is what the stage does;
 ** *domain-wide delegation* (Admin console, Security, Access and data control, API controls, Manage domain-wide delegation):
    add the account's numeric client ID with the scopes
    `https://www.googleapis.com/auth/admin.directory.user`,
@@ -244,18 +282,28 @@ set by hand until a Chat reconciliation exists (it needs the delegated admin to 
    groups); who may post and who may join are group settings; "allow members outside the organisation" off;
 ** Chat: spaces created by the owner and the groups added to them as members; the person(s) who manage the spaces.
 . *Data*: `members.domain_email` = the Google primary address of every member; other spellings in `domain_email_aliases`;
-  Directory `externalIds` filled by stage 2 (or by hand/CSV).
+  Directory `externalIds` are filled when an account is created (stage 5), or by hand/CSV.
 . *Decisions*: who is the dedicated delegated administrator; whether removals in groups are ever automatic
-  (`removals-enabled`); mail path under Google (stage 6); what happens to Teams manifests (not uploaded).
+  (`removals-enabled`); what happens to Teams manifests (not uploaded). The mail path under Google is decided:
+  `panel.mail.provider=gmail` (stage 6).
 
 == Risks
 
-* The Google paths are exercised by stubbed tests only. The first real sign-in may expose differences (claims of the ID token
-  for the organisation, the `sub`/Directory `id` equality, the cookie size with the ID token inside it). The ID token is
-  kept in the NextAuth cookie; if it makes the cookie too large for a browser, it moves to a server-side store.
+* The first-sign-in risks of the 2026-11-29 plan were exercised on stage against the real tenant: sign-in, the
+  server-side `hd` checks, ID-token verification and linking by `sub` all work. Two stay open: the ID token is still kept
+  in the NextAuth JWT session cookie (if it ever grows too large for a browser, it moves to a server-side store), and
+  the `sub`/Directory `id` equality is still unconfirmed — it gates the pre-link by Directory of stage 2.
 * The ID token lives about one hour: a member whose first request comes later has to sign in again to be linked.
-* Domain-wide delegation is powerful: the delegated admin's role is the real limit. Keep the role narrow and the
-  scopes to the three above; reads first.
+* Domain-wide delegation is powerful: the delegated admin's role is the real limit. Keep the role narrow; the stage
+  already exercises user creation, group writes and mail through it, not only reads.
 * An address typo in `domain_email` or an alias links nobody (safe) or, if it equals another member's address, is
   caught by the uniqueness of the match (more than one member means no link, with a log line).
-* In `google` mode mail needs `panel.mail.provider=gmail` (the `graph` sender has no Microsoft credential then). There is no break-glass sign-in in `google` mode; the way back is a redeploy with `entra` (see cutover-stage.adoc).
+* Keyless WIF has its own failure mode: a cluster certificate rotation (`microk8s refresh-certs`, a cluster rebuild)
+  invalidates the JWKS in the pool and Google refuses the federation (`FEDERATION_FAILED`) until the public keys are
+  uploaded again (`workload-identity.adoc`).
+* In `google` mode mail needs `panel.mail.provider=gmail` (the `graph` sender has no Microsoft credential then). There is no break-glass sign-in in `google` mode; the way back is a redeploy with `entra` (see cutover-stage.adoc, also §8 there).
+* The trial band is enforced but unused under Google: provisioning covers admitted members only, no trial accounts are
+  created for candidates (`ProvisioningRequest.CreateTrialAccount` has no caller), and members numbered in the trial
+  (990000-999999) or unallocated (970000-989999) bands cannot link. The application guard
+  (`ManagedAccountGuard.inBand`) and, since migration `V0.0.62.00`, the schema CHECK both pin the trial band to
+  990000-999999; whether candidate trial accounts ever get created under Google remains an open decision.

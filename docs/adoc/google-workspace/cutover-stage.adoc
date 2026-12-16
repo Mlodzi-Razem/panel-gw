@@ -4,6 +4,14 @@
 Dokument dla właściciela. Wszystkie wartości sekretne (klucz konta serwisowego, secret klienta OAuth) wpisujesz wyłącznie do
 `values.stage-secrets.yaml` na VPS; nigdy do repozytorium, czatu ani logów. Poniżej są *nazwy kluczy*, nie wartości.
 
+NOTE: Stan na 2026-12-16: kroki 1–5 tej procedury zostały wykonane na stage i przełączenie jest zakończone — logowanie
+przechodzi przez Google Workspace, poczta wychodzi z Gmaila jako `panel@mlodzirazem.org`, adapter katalogu działa (odczyt
+i zapis; bez klucza konta serwisowego — workload identity federation, patrz `workload-identity.adoc`), synchronizacja grup
+raportuje godzinowo w trybie dry-run (bez usuwania), a tworzenie kont Google jest włączone na żywo (`googleProvisioning`,
+`dryRun=false`). Kawiarnia działa w trybie `google` (`kawiarnia.adoc`). Dokument zostaje jako runbook powrotu i
+przywrócenia (sekcje 6–8) oraz jako wzorzec krok po kroku dla środowiska produkcyjnego; bieżący stan integracji opisuje
+`plan.adoc`.
+
 Zasada: przełączasz po kolei, każdy krok ma sprawdzenie i powrót. Pierwsza kolejność jest taka, że poczta i odczyt katalogu
 działają przed zmianą logowania, a logowanie przełączasz jako ostatnie, gdy wszystko inne jest zielone.
 
