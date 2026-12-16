@@ -219,7 +219,7 @@ decision that the reserved band and the `(PRÓBNY)` marker must **also cover
 real candidates in the introductory period** (okres wstępny). The band split
 below is the working convention, pending the owner's final nod.
 
-### 7.1 The id bands (one six-digit space, three meanings)
+### 7.1 The id bands (one six-digit space, four meanings)
 
 Real membership numbers and Entra UPNs share one plain six-digit space
 (`<number>@mlodzirazem.org`). Migration `0.0.6` caps the member-number
@@ -230,15 +230,17 @@ physically cannot mint a real number ≥ 950000:
 |---|---|---|
 | **000001–949999** | real member numbers — the only range the allocator may ever return | never — real data |
 | **950000–969999** | synthetic fixtures and dev accounts (all `dev/seed` personas live here: 950001–950012) | **yes — this is the only sweepable subrange** |
-| **970000–999999** | **provisional ids of REAL trial-period candidates** (okres wstępny) — UPN/employeeId only, **no `members` row until PRZYJĘTA** | **never — real people** |
+| **970000–989999** | unallocated — reserved, never assigned to any person or account, and excluded from identity linking (`DefaultCurrentMemberResolver`) | never — no id is ever minted here |
+| **990000–999999** | **provisional ids of REAL trial-period candidates** (okres wstępny) — UPN/employeeId only, **no `members` row until PRZYJĘTA** | **never — real people** |
 
 Guarantees: no collision between any species (allocator capped; fixtures ≤
-969999; trial ids ≥ 970000); `95xxxx` marks disposable fixtures in logs,
-dumps and exports (`member_id LIKE '95%'`), while `97xxxx–99xxxx` marks a
-real person mid-process who is in **no member table at all**. The two legacy
-fixtures `000205`/`000368` (`seed/test-members.sql`) predate the convention
-and stay exactly as they are — a live SSO test session against the tenant
-already depends on them (see section 4). Do not renumber them.
+969999; trial ids ≥ 990000); `95xxxx` marks disposable fixtures in logs,
+dumps and exports (`member_id LIKE '95%'`), `97xxxx–98xxxx` is unallocated
+(never minted), while `99xxxx` marks a real person mid-process who is in
+**no member table at all**. The two legacy fixtures `000205`/`000368`
+(`seed/test-members.sql`) predate the convention and stay exactly as they
+are — a live SSO test session against the tenant already depends on them
+(see section 4). Do not renumber them.
 
 ### 7.2 Entra-side conventions when creating an account
 
@@ -246,11 +248,11 @@ Tenant operations stay with the owner (their own clicks / PowerShell — never
 automated from this repo). The same shape covers both dev test people and
 real trial candidates; the **id range** tells them apart:
 
-| attribute | dev test person (950000–969999) | real trial candidate (970000–999999) | why |
+| attribute | dev test person (950000–969999) | real trial candidate (990000–999999) | why |
 |---|---|---|---|
-| UPN | `<id>@mlodzirazem.org`, e.g. `950001@mlodzirazem.org` | `<id>@mlodzirazem.org`, e.g. `970003@mlodzirazem.org` | same UPN shape as real accounts; the number is the join key |
+| UPN | `<id>@mlodzirazem.org`, e.g. `950001@mlodzirazem.org` | `<id>@mlodzirazem.org`, e.g. `990003@mlodzirazem.org` | same UPN shape as real accounts; the number is the join key |
 | display name | `<fake name> (PRÓBNY)`, e.g. `Adam Testowy (PRÓBNY)` — **suffix**, softer than a prefix; owner's convention | `<candidate's real name> (PRÓBNY)` — **the owner extended the marker to real candidates**, so nobody in address books looks "final" before a uchwała | unmistakable in address books and admin lists |
-| employeeId | the same band id, e.g. `950001` | the same provisional id, e.g. `970003` | the api links an Entra account to a member **by employeeId == number**, so SSO linking works for trial accounts exactly as for members |
+| employeeId | the same band id, e.g. `950001` | the same provisional id, e.g. `990003` | the api links an Entra account to a member **by employeeId == number**, so SSO linking works for trial accounts exactly as for members |
 | accountEnabled | `true` | `true` | the resolver only links enabled accounts |
 
 ### 7.3 Real trial candidates: lifecycle and the PRZYJĘTA rename
@@ -322,7 +324,7 @@ tenant's default `*.onmicrosoft.com` suffix.
   the id-range filter (the suffix alone no longer proves a fake person, see
   7.2/7.3). Whether that is one owner-run PowerShell command or per-account
   review is the owner's call.
-- **Entra, trial candidates (970000–999999):** never swept by band; their
+- **Entra, trial candidates (990000–999999):** never swept by band; their
   cleanup is the 30-days-after-REJECTED rule (7.3), proposed to become part
   of the ZK internal act.
 - **GDPR:** dev personas are synthetic — invented, descriptive surnames that
