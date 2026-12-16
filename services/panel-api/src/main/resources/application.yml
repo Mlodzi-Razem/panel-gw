@@ -42,6 +42,13 @@ panel:
       alarm-attempts: 5
   suspensions:
     appeal-hint-days: 14
+  recruitment:
+    retention:
+      enabled: true
+      cron: "0 30 3 * * *"
+      rejected-case-days: 365
+      artifact-days: 90
+      batch-size: 100
 server:
   port: 8080
   shutdown: graceful
