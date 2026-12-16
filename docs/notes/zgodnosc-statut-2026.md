@@ -330,4 +330,56 @@ Policzone programowo z wierszy tabel §1.1–§1.7 (statut), §2 (procedura), §
 
 Dokument wejściowy dla: A3 (duplikaty/unieważnienie), A4 (model organów — wszystkie wiersze „MUST ❌" organowe + §3 pkt 13–14 + D12), A2 (uchwała przy nadaniu), B3 (trial/mail powitalny/konwersja + CHECK 0.0.7), C1 (retencja §5), C2 (powiadomienia ZK + widoki), D9/D12 (migracje właścicielskie — brak niezgodności z rezerwacją numerów).
 
+---
+
+## §10. Re-weryfikacja pozycji MUST — panel-gw `main`, 2026-12-16
+
+Macierz §1–§5 pozostaje historycznym audytem drzewa `panel-g1` @ `e30a511`. Poniższa re-weryfikacja
+odnosi pozycje MUST z §9 do drzewa panel-gw `main` (d0c3a1b) plus paczki domykającej z tego dnia
+(migracja `V0.0.62.00`). Wszystkie twierdzenia sprawdzono w kodzie (plik:linia lub migracja).
+
+### MUST ❌ (14 pozycji §9) — stan obecny
+
+| poz. | stan | gdzie |
+|---|---|---|
+| 1. RK + Prezydium | ✅ zamknięte | `V0.0.23.00` (organ `NATIONAL_COUNCIL`; fotele `PRESIDIUM_CO_CHAIR`/`PRESIDIUM_MEMBER`) |
+| 2. Niełączenie mandatu RK z wyborami | ✅ zamknięte | z modelem RK (`V0.0.23.00`) pod zakazem równoległości art. 18 (`DefaultBodyMembershipService`) |
+| 3. ZK 7 os. + typ MEMBER, bez VICE_CHAIR | ✅ zamknięte | `V0.0.23.00` + `BodyCompositionRules` (7 = 2×CO_CHAIR + SECRETARY + TREASURER + 3×MEMBER) |
+| 4. Limit KSK 9 | ✅ zamknięte | `BodyCompositionRules` |
+| 5. Limit KKR 5 | ✅ zamknięte | `BodyCompositionRules` |
+| 6. Limit KKW 5 | ✅ zamknięte | `BodyCompositionRules` |
+| 7. Wielkość ZO wg liczby członków okręgu | ✅ jako ostrzeżenie (zgodnie z rekomendacją §1.6) | `DISTRICT_BOARD_SIZE_EXCEEDS_STATUTE` |
+| 8. Skarbnik okręgu jako członek ZO | ✅ zamknięte | `V0.0.23.00` (`DISTRICT_TREASURER` wykreślony; `TREASURER` w ZO, dziedziczy uprawnienia ZO) |
+| 9. Zwykły członek ZO, bez VICE_COORDINATOR | ✅ zamknięte | `V0.0.23.00` |
+| 10. Zarząd komisaryczny 1–2 os., ≤186 dni | ✅ zamknięte (jednorazowość = 186 dni od startu + zakaz nakładania; drugi zarząd po ustaniu pierwszego dopuszczony) | `checkCommissionerTerm`/`COMMISSIONER_BOARDS_OVERLAP`, `COMMISSIONER_IN_ANOTHER_BODY` |
+| 11. Koła terenowe ≥6 członków | ✅ jako advisory (rekomendacja G1: „ostrzeżenie/blokada") | `LOCAL_CIRCLE_BELOW_MINIMUM` |
+| 12. Pełna zdolność do czynności prawnych | ✅ jako warning (rekomendacja G1: „walidacja ręczna z potwierdzeniem") | `FULL_LEGAL_CAPACITY_REQUIRED` |
+| 13. Blokada duplikatów organu tego samego rodzaju | ✅ zamknięte | `DefaultBodyService.checkDuplicateKind` → `BODY_CARDINALITY`; `V0.0.39.01` (`body_cardinality`, triggery, indeksy) |
+| 14. Trial / mail powitalny / konwersja konta | ⚠ częściowo: provisioning kont członkowskich zrealizowany i live na stage (`accounts/` + `GoogleWorkspaceAccountAdapter`; mail aktywacyjny z adresem konta — numer członka jest lokalną częścią adresu); **CHECK pasa trial zacieśniony do 990000–999999** (`V0.0.62.00`, test `TrialAccountBandMigrationTest`) — pasmo 970000–989999 pozostaje unallocated; **brak**: tworzenie kont trial dla kandydatów (`ProvisioningRequest.CreateTrialAccount` bez callerów) — decyzja właściciela, czy ścieżka trial wchodzi pod Google w ogóle | `ProvisioningExecutor`, `ManagedAccountGuard.inBand`, `WorkspaceAccountListener` |
+
+### MUST ⚠ (§9) — wszystkie zamknięte
+
+- **krawędź 26 lat**: `validateAdmissionAge` odrzuca `admission > membershipEndDate` (`MemberRules`; testy krawędzi w `MemberRulesTest`) — scenariusz „26. urodziny w grudniu, zgłoszenie w styczniu" zablokowany;
+- **zawieszenia art. 10**: pełny moduł `suspensions/` (`SuspendMember`/`LiftSuspension` z sygnaturą decyzji, `EndSuspendedMandates` — art. 18 ust. 1 pkt 2, potwierdzenia ostrzeżeń, permissions, audyt, 10 endpointów API v1, strona FE);
+- **retencja REJECTED (C1)**: `recruitment/retention/` — job cron 3:30 (Europe/Warsaw), `rejected-case-days: 365`, `artifact-days: 90`, konfigurowalne; CHECKi spójności `V0.0.27.01`; ban żyje niezależnie od sprawy; sekcja `panel.recruitment.retention` zdokumentowana w `application.yml`;
+- **zakaz przyjmowania art. 9.5**: `AdmissionBanService` + importer; CHECK ≤365 dni i `reason NOT NULL` (`V0.0.14.00`); egzekwowany przy zgłoszeniu i e-deklaracji (`BlockReason.ADMISSION_BAN`);
+- **informacja ZK o okresie wstępnym + rekomendacja ZO**: `RecruitmentNotifier` (digest `ZK_PROBATION_DIGEST` + mail o rekomendacji); wysyłka `TransactionalMail.sendAfterCommit`;
+- **kotwica skróconych ocen**: jawne TODO usunięte; reguły 62/76, 14 i 31 dni w `RecruitmentRules`.
+
+### Pozostałe otwarte pozycje (decyzje właściciela, nie kod)
+
+- wyjątek 1-osobowego ZO z par zakazanych KSK/KKR/KKW×ZO (§7 pkt 2) — utrzymany jako świadoma polityka; do opisania lub usunięcia decyzją właściciela;
+- parytet płci: przyjęto raport/ostrzeżenie (§6); ewentualne dobrowolne zbieranie oznaczenia — decyzja;
+- profil FB kandydata (§7 pkt 8) oraz jawny checkbox obowiązku informacyjnego i wycofanie zgody wizerunkowej (§7 pkt 17) — decyzje;
+- czy numer członka ma być widoczny w mailu powitalnym jawnie (dziś wynika z adresu Workspace) — decyzja formalna;
+- czy konta trial dla kandydatów w ogóle powstaną pod Google (poz. 14) — decyzja.
+
+### Zmiany w tej paczce (2026-12-16)
+
+1. `V0.0.62.00__trial-account-band.sql` — zacieśnienie `recruitment_cases_trial_account_band_ck` do 990000–999999 z defensywnym pre-checkiem (zgodność schematu z `ManagedAccountGuard` i decyzją D4);
+2. `TrialAccountBandMigrationTest` — pasmo 990001 przechodzi, 970001 łamie CHECK;
+3. sekcja `panel.recruitment.retention` w `application.yml` (domyślne z `RetentionProperties`);
+4. `dev/README.md` §7 — pasma zsynchronizowane z kodem (970000–989999 unallocated, 990000–999999 trial);
+5. odświeżone `docs/adoc/google-workspace/plan.adoc` (stan integracji Google na stage) oraz `ci/README.md`/`deploy/stage/README.md` (rzeczywisty tor deployu K).
+
 *Koniec raportu G1. Zero zmian w kodzie; jedyne zmienione/nowe pliki: `docs/notes/zgodnosc-statut-2026.md` (ten dokument).*
